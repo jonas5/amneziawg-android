@@ -174,11 +174,15 @@ public final class Config {
      * @return the {@code Config} represented as a series of "key=value" lines
      */
     public String toAwgUserspaceString() {
+        return toAwgUserspaceString(false);
+    }
+
+    public String toAwgUserspaceString(boolean useTcp) {
         final StringBuilder sb = new StringBuilder();
         sb.append(interfaze.toAwgUserspaceString());
         sb.append("replace_peers=true\n");
         for (final Peer peer : peers)
-            sb.append(peer.toAwgUserspaceString());
+            sb.append(peer.toAwgUserspaceString(useTcp));
         return sb.toString();
     }
 

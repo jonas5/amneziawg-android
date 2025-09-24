@@ -201,21 +201,29 @@ public final class GoBackend implements Backend {
             final Config originalConfig = currentConfig;
             final Tunnel originalTunnel = currentTunnel;
             if (currentTunnel != null)
-                setStateInternal(currentTunnel, null, State.DOWN);
+                setStateInternal(currentTunnel, null, State.DOWN, false);
             try {
-                setStateInternal(tunnel, config, state);
+                setStateInternal(tunnel, config, state, false);
             } catch (final Exception e) {
+                Log.e(TAG, "Failed to connect using UDP, trying TCP.", e);
+                try {
+                    setStateInternal(tunnel, config, state, true);
+                    return getState(tunnel);
+                } catch (Exception e2) {
+                    Log.e(TAG, "Failed to connect using TCP.", e2);
+                }
+
                 if (originalTunnel != null)
-                    setStateInternal(originalTunnel, originalConfig, State.UP);
+                    setStateInternal(originalTunnel, originalConfig, State.UP, false);
                 throw e;
             }
         } else if (state == State.DOWN && tunnel == currentTunnel) {
-            setStateInternal(tunnel, null, State.DOWN);
+            setStateInternal(tunnel, null, State.DOWN, false);
         }
         return getState(tunnel);
     }
 
-    private void setStateInternal(final Tunnel tunnel, @Nullable final Config config, final State state)
+    private void setStateInternal(final Tunnel tunnel, @Nullable final Config config, final State state, boolean useTcp)
             throws Exception {
         Log.i(TAG, "Bringing tunnel " + tunnel.getName() + ' ' + state);
 
@@ -266,7 +274,7 @@ public final class GoBackend implements Backend {
             }
 
             // Build config
-            final String goConfig = config.toAwgUserspaceString();
+            final String goConfig = config.toAwgUserspaceString(useTcp);
 
             // Create the vpn tunnel with android API
             final VpnService.Builder builder = service.getBuilder();
