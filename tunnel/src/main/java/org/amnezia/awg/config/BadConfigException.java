@@ -87,7 +87,9 @@ public class BadConfigException extends Exception {
         INIT_PACKET_MAGIC_HEADER("InitPacketMagicHeader"),
         RESPONSE_PACKET_MAGIC_HEADER("ResponsePacketMagicHeader"),
         UNDERLOAD_PACKET_MAGIC_HEADER("UnderloadPacketMagicHeader"),
-        TRANSPORT_PACKET_MAGIC_HEADER("TransportPacketMagicHeader");
+        TRANSPORT_PACKET_MAGIC_HEADER("TransportPacketMagicHeader"),
+        MTU_DISCOVERY("MtuDiscovery");
+
 
         private final String name;
 

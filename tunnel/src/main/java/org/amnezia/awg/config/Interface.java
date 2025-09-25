@@ -55,6 +55,8 @@ public final class Interface {
     private final Optional<Long> responsePacketMagicHeader;
     private final Optional<Long> underloadPacketMagicHeader;
     private final Optional<Long> transportPacketMagicHeader;
+    private final Optional<Boolean> mtuDiscovery;
+
 
     private Interface(final Builder builder) {
         // Defensively copy to ensure immutability even if the Builder is reused.
@@ -75,6 +77,7 @@ public final class Interface {
         responsePacketMagicHeader = builder.responsePacketMagicHeader;
         underloadPacketMagicHeader = builder.underloadPacketMagicHeader;
         transportPacketMagicHeader = builder.transportPacketMagicHeader;
+        mtuDiscovery = builder.mtuDiscovery;
     }
 
     /**
@@ -140,6 +143,9 @@ public final class Interface {
                 case "h4":
                     builder.parseTransportPacketMagicHeader(attribute.getValue());
                     break;
+                case "mtudiscovery":
+                    builder.parseMtuDiscovery(attribute.getValue());
+                    break;
                 default:
                     throw new BadConfigException(Section.INTERFACE, Location.TOP_LEVEL,
                             Reason.UNKNOWN_ATTRIBUTE, attribute.getKey());
@@ -169,7 +175,8 @@ public final class Interface {
                 && initPacketMagicHeader.equals(other.initPacketMagicHeader)
                 && responsePacketMagicHeader.equals(other.responsePacketMagicHeader)
                 && underloadPacketMagicHeader.equals(other.underloadPacketMagicHeader)
-                && transportPacketMagicHeader.equals(other.transportPacketMagicHeader);
+                && transportPacketMagicHeader.equals(other.transportPacketMagicHeader)
+                && mtuDiscovery.equals(other.mtuDiscovery);
     }
 
     /**
@@ -330,6 +337,10 @@ public final class Interface {
         return transportPacketMagicHeader;
     }
 
+    public Optional<Boolean> getMtuDiscovery() {
+        return mtuDiscovery;
+    }
+
 
     @Override
     public int hashCode() {
@@ -350,6 +361,7 @@ public final class Interface {
         hash = 31 * hash + responsePacketMagicHeader.hashCode();
         hash = 31 * hash + underloadPacketMagicHeader.hashCode();
         hash = 31 * hash + transportPacketMagicHeader.hashCode();
+        hash = 31 * hash + mtuDiscovery.hashCode();
         return hash;
     }
 
@@ -398,6 +410,7 @@ public final class Interface {
         responsePacketMagicHeader.ifPresent(h2 -> sb.append("H2 = ").append(h2).append('\n'));
         underloadPacketMagicHeader.ifPresent(h3 -> sb.append("H3 = ").append(h3).append('\n'));
         transportPacketMagicHeader.ifPresent(h4 -> sb.append("H4 = ").append(h4).append('\n'));
+        mtuDiscovery.ifPresent(md -> sb.append("MtuDiscovery = ").append(md).append('\n'));
         sb.append("PrivateKey = ").append(keyPair.getPrivateKey().toBase64()).append('\n');
         return sb.toString();
     }
@@ -421,6 +434,7 @@ public final class Interface {
         responsePacketMagicHeader.ifPresent(h2 -> sb.append("h2=").append(h2).append('\n'));
         underloadPacketMagicHeader.ifPresent(h3 -> sb.append("h3=").append(h3).append('\n'));
         transportPacketMagicHeader.ifPresent(h4 -> sb.append("h4=").append(h4).append('\n'));
+        mtuDiscovery.ifPresent(md -> sb.append("mtu_discovery=").append(md).append('\n'));
         return sb.toString();
     }
 
@@ -460,6 +474,8 @@ public final class Interface {
         private Optional<Long> underloadPacketMagicHeader = Optional.empty();
         // Defaults to not present.
         private Optional<Long> transportPacketMagicHeader = Optional.empty();
+        // Defaults to not present.
+        private Optional<Boolean> mtuDiscovery = Optional.empty();
 
 
         public Builder addAddress(final InetNetwork address) {
@@ -573,6 +589,14 @@ public final class Interface {
             }
         }
 
+        public Builder parseMtuDiscovery(final String mtuDiscovery) throws BadConfigException {
+            try {
+                return setMtuDiscovery(Boolean.parseBoolean(mtuDiscovery));
+            } catch (final NumberFormatException e) {
+                throw new BadConfigException(Section.INTERFACE, Location.MTU, mtuDiscovery, e);
+            }
+        }
+
         public Builder parseJunkPacketCount(final String junkPacketCount) throws BadConfigException {
             try {
                 return setJunkPacketCount(Integer.parseInt(junkPacketCount));
@@ -672,6 +696,11 @@ public final class Interface {
                 throw new BadConfigException(Section.INTERFACE, Location.MTU,
                         Reason.INVALID_VALUE, String.valueOf(mtu));
             this.mtu = mtu == 0 ? Optional.empty() : Optional.of(mtu);
+            return this;
+        }
+
+        public Builder setMtuDiscovery(final boolean mtuDiscovery) {
+            this.mtuDiscovery = Optional.of(mtuDiscovery);
             return this;
         }
 

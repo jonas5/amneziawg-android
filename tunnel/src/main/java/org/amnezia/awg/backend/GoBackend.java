@@ -13,6 +13,7 @@ import android.system.OsConstants;
 import android.util.Log;
 
 import org.amnezia.awg.backend.BackendException.Reason;
+import org.amnezia.awg.config.BadConfigException;
 import org.amnezia.awg.backend.Tunnel.State;
 import org.amnezia.awg.util.SharedLibraryLoader;
 import org.amnezia.awg.config.Config;
@@ -203,7 +204,38 @@ public final class GoBackend implements Backend {
             if (currentTunnel != null)
                 setStateInternal(currentTunnel, null, State.DOWN, false);
             try {
-                setStateInternal(tunnel, config, state, false);
+                if (config != null && config.getInterface().getMtuDiscovery().orElse(false)) {
+                    for (int mtu = 1472; mtu >= 1280; mtu -= 10) {
+                        final org.amnezia.awg.config.Interface.Builder interfaceBuilder = new org.amnezia.awg.config.Interface.Builder()
+                                .parsePrivateKey(config.getInterface().getKeyPair().getPrivateKey().toBase64())
+                                .setMtu(mtu);
+                        config.getInterface().getAddresses().forEach(interfaceBuilder::addAddress);
+                        config.getInterface().getDnsServers().forEach(interfaceBuilder::addDnsServer);
+                        config.getInterface().getDnsSearchDomains().forEach(interfaceBuilder::addDnsSearchDomain);
+                        config.getInterface().getExcludedApplications().forEach(interfaceBuilder::excludeApplication);
+                        config.getInterface().getIncludedApplications().forEach(interfaceBuilder::includeApplication);
+                        config.getInterface().getListenPort().ifPresent(port -> {
+                            try {
+                                interfaceBuilder.setListenPort(port);
+                            } catch (final BadConfigException e) {
+                                throw new RuntimeException(e);
+                            }
+                        });
+
+                        final Config.Builder builder = new Config.Builder().setInterface(interfaceBuilder.build());
+                        for (final Peer peer : config.getPeers()) {
+                            builder.addPeer(peer);
+                        }
+                        try {
+                            setStateInternal(tunnel, builder.build(), state, false);
+                            return getState(tunnel);
+                        } catch (final Exception e) {
+                            Log.i(TAG, "Failed to connect with MTU: " + mtu + ". Trying next one.");
+                        }
+                    }
+                } else {
+                    setStateInternal(tunnel, config, state, false);
+                }
             } catch (final Exception e) {
                 Log.e(TAG, "Failed to connect using UDP, trying TCP.", e);
                 try {
@@ -225,11 +257,13 @@ public final class GoBackend implements Backend {
 
     private void setStateInternal(final Tunnel tunnel, @Nullable final Config config, final State state, boolean useTcp)
             throws Exception {
-        Log.i(TAG, "Bringing tunnel " + tunnel.getName() + ' ' + state);
-
         if (state == State.UP) {
             if (config == null)
                 throw new BackendException(Reason.TUNNEL_MISSING_CONFIG);
+
+            final String proto = useTcp ? "TCP" : "UDP";
+            final int mtu = config.getInterface().getMtu().orElse(0);
+            Log.i(TAG, "Attempting to bring tunnel " + tunnel.getName() + " " + state + " using " + proto + " with MTU " + mtu);
 
             if (VpnService.prepare(context) != null)
                 throw new BackendException(Reason.VPN_NOT_AUTHORIZED);
@@ -333,6 +367,7 @@ public final class GoBackend implements Backend {
             service.protect(awgGetSocketV4(currentTunnelHandle));
             service.protect(awgGetSocketV6(currentTunnelHandle));
         } else {
+            Log.i(TAG, "Bringing tunnel " + tunnel.getName() + ' ' + state);
             if (currentTunnelHandle == -1) {
                 Log.w(TAG, "Tunnel already down");
                 return;
