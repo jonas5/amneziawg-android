@@ -55,6 +55,7 @@ public final class Interface {
     private final Optional<Long> responsePacketMagicHeader;
     private final Optional<Long> underloadPacketMagicHeader;
     private final Optional<Long> transportPacketMagicHeader;
+    private final Optional<Boolean> isTcp;
 
     private Interface(final Builder builder) {
         // Defensively copy to ensure immutability even if the Builder is reused.
@@ -75,6 +76,7 @@ public final class Interface {
         responsePacketMagicHeader = builder.responsePacketMagicHeader;
         underloadPacketMagicHeader = builder.underloadPacketMagicHeader;
         transportPacketMagicHeader = builder.transportPacketMagicHeader;
+        isTcp = builder.isTcp;
     }
 
     /**
@@ -140,6 +142,9 @@ public final class Interface {
                 case "h4":
                     builder.parseTransportPacketMagicHeader(attribute.getValue());
                     break;
+                case "usetcp":
+                    builder.parseIsTcp(attribute.getValue());
+                    break;
                 default:
                     throw new BadConfigException(Section.INTERFACE, Location.TOP_LEVEL,
                             Reason.UNKNOWN_ATTRIBUTE, attribute.getKey());
@@ -169,7 +174,8 @@ public final class Interface {
                 && initPacketMagicHeader.equals(other.initPacketMagicHeader)
                 && responsePacketMagicHeader.equals(other.responsePacketMagicHeader)
                 && underloadPacketMagicHeader.equals(other.underloadPacketMagicHeader)
-                && transportPacketMagicHeader.equals(other.transportPacketMagicHeader);
+                && transportPacketMagicHeader.equals(other.transportPacketMagicHeader)
+                && isTcp.equals(other.isTcp);
     }
 
     /**
@@ -330,6 +336,15 @@ public final class Interface {
         return transportPacketMagicHeader;
     }
 
+    /**
+     * Returns the isTcp used for the AmneziaWG interface.
+     *
+     * @return the isTcp, or {@code Optional.empty()} if none is configured
+     */
+    public Optional<Boolean> getIsTcp() {
+        return isTcp;
+    }
+
 
     @Override
     public int hashCode() {
@@ -350,6 +365,7 @@ public final class Interface {
         hash = 31 * hash + responsePacketMagicHeader.hashCode();
         hash = 31 * hash + underloadPacketMagicHeader.hashCode();
         hash = 31 * hash + transportPacketMagicHeader.hashCode();
+        hash = 31 * hash + isTcp.hashCode();
         return hash;
     }
 
@@ -398,6 +414,7 @@ public final class Interface {
         responsePacketMagicHeader.ifPresent(h2 -> sb.append("H2 = ").append(h2).append('\n'));
         underloadPacketMagicHeader.ifPresent(h3 -> sb.append("H3 = ").append(h3).append('\n'));
         transportPacketMagicHeader.ifPresent(h4 -> sb.append("H4 = ").append(h4).append('\n'));
+        isTcp.ifPresent(it -> sb.append("UseTcp = ").append(it).append('\n'));
         sb.append("PrivateKey = ").append(keyPair.getPrivateKey().toBase64()).append('\n');
         return sb.toString();
     }
@@ -422,6 +439,29 @@ public final class Interface {
         underloadPacketMagicHeader.ifPresent(h3 -> sb.append("h3=").append(h3).append('\n'));
         transportPacketMagicHeader.ifPresent(h4 -> sb.append("h4=").append(h4).append('\n'));
         return sb.toString();
+    }
+
+    public Builder toBuilder() {
+        final Builder builder = new Builder();
+        builder.addAddresses(addresses);
+        builder.addDnsServers(dnsServers);
+        builder.addDnsSearchDomains(dnsSearchDomains);
+        builder.excludeApplications(excludedApplications);
+        builder.includeApplications(includedApplications);
+        builder.setKeyPair(keyPair);
+        listenPort.ifPresent(v -> { try { builder.setListenPort(v); } catch (BadConfigException e) { throw new RuntimeException(e); } });
+        mtu.ifPresent(v -> { try { builder.setMtu(v); } catch (BadConfigException e) { throw new RuntimeException(e); } });
+        junkPacketCount.ifPresent(v -> { try { builder.setJunkPacketCount(v); } catch (BadConfigException e) { throw new RuntimeException(e); } });
+        junkPacketMinSize.ifPresent(v -> { try { builder.setJunkPacketMinSize(v); } catch (BadConfigException e) { throw new RuntimeException(e); } });
+        junkPacketMaxSize.ifPresent(v -> { try { builder.setJunkPacketMaxSize(v); } catch (BadConfigException e) { throw new RuntimeException(e); } });
+        initPacketJunkSize.ifPresent(v -> { try { builder.setInitPacketJunkSize(v); } catch (BadConfigException e) { throw new RuntimeException(e); } });
+        responsePacketJunkSize.ifPresent(v -> { try { builder.setResponsePacketJunkSize(v); } catch (BadConfigException e) { throw new RuntimeException(e); } });
+        initPacketMagicHeader.ifPresent(v -> { try { builder.setInitPacketMagicHeader(v); } catch (BadConfigException e) { throw new RuntimeException(e); } });
+        responsePacketMagicHeader.ifPresent(v -> { try { builder.setResponsePacketMagicHeader(v); } catch (BadConfigException e) { throw new RuntimeException(e); } });
+        underloadPacketMagicHeader.ifPresent(v -> { try { builder.setUnderloadPacketMagicHeader(v); } catch (BadConfigException e) { throw new RuntimeException(e); } });
+        transportPacketMagicHeader.ifPresent(v -> { try { builder.setTransportPacketMagicHeader(v); } catch (BadConfigException e) { throw new RuntimeException(e); } });
+        isTcp.ifPresent(builder::setIsTcp);
+        return builder;
     }
 
     @SuppressWarnings("UnusedReturnValue")
@@ -460,6 +500,8 @@ public final class Interface {
         private Optional<Long> underloadPacketMagicHeader = Optional.empty();
         // Defaults to not present.
         private Optional<Long> transportPacketMagicHeader = Optional.empty();
+        // Defaults to not present.
+        private Optional<Boolean> isTcp = Optional.empty();
 
 
         public Builder addAddress(final InetNetwork address) {
@@ -646,6 +688,19 @@ public final class Interface {
             }
         }
 
+        public Builder parseIsTcp(final String isTcp) throws BadConfigException {
+            try {
+                return setIsTcp(Boolean.parseBoolean(isTcp));
+            } catch (final NumberFormatException e) {
+                // This probably won't happen as parseBoolean returns false for invalid strings,
+                // but checking just in case if we want strict validation.
+                // Boolean.parseBoolean("junk") returns false.
+                // So maybe manual check is better if we want strictness?
+                // For now standard boolean parsing.
+                return setIsTcp(Boolean.parseBoolean(isTcp));
+            }
+        }
+
         public Builder parsePrivateKey(final String privateKey) throws BadConfigException {
             try {
                 return setKeyPair(new KeyPair(Key.fromBase64(privateKey)));
@@ -744,6 +799,11 @@ public final class Interface {
                 throw new BadConfigException(Section.INTERFACE, Location.TRANSPORT_PACKET_MAGIC_HEADER,
                         Reason.INVALID_VALUE, String.valueOf(transportPacketMagicHeader));
             this.transportPacketMagicHeader = transportPacketMagicHeader == 0 ? Optional.empty() : Optional.of(transportPacketMagicHeader);
+            return this;
+        }
+
+        public Builder setIsTcp(final boolean isTcp) {
+            this.isTcp = Optional.of(isTcp);
             return this;
         }
     }

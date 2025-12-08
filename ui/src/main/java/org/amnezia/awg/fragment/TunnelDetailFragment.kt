@@ -11,12 +11,14 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.widget.CompoundButton
 import androidx.core.view.MenuProvider
 import androidx.databinding.DataBindingUtil
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import org.amnezia.awg.R
 import org.amnezia.awg.backend.Tunnel
+import org.amnezia.awg.config.Config
 import org.amnezia.awg.databinding.TunnelDetailFragmentBinding
 import org.amnezia.awg.databinding.TunnelDetailPeerBinding
 import org.amnezia.awg.model.ObservableTunnel
@@ -99,6 +101,31 @@ class TunnelDetailFragment : BaseFragment(), MenuProvider {
         binding!!.fragment = this
         onSelectedTunnelChanged(null, selectedTunnel)
         super.onViewStateRestored(savedInstanceState)
+    }
+
+    fun onUseTcpChanged(view: CompoundButton, isChecked: Boolean) {
+        val binding = binding ?: return
+        val tunnel = binding.tunnel ?: return
+        val config = binding.config ?: return
+
+        if (config.`interface`.isTcp.orElse(false) == isChecked) return
+
+        val newInterface = config.`interface`.toBuilder()
+            .setIsTcp(isChecked)
+            .build()
+
+        val newConfig = Config.Builder()
+            .setInterface(newInterface)
+            .addPeers(config.peers)
+            .build()
+
+        lifecycleScope.launch {
+            tunnel.setConfigAsync(newConfig)
+            if (tunnel.state == Tunnel.State.UP) {
+                tunnel.setStateAsync(Tunnel.State.DOWN)
+                tunnel.setStateAsync(Tunnel.State.UP)
+            }
+        }
     }
 
     private suspend fun updateStats() {

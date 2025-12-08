@@ -202,20 +202,31 @@ public final class GoBackend implements Backend {
             final Tunnel originalTunnel = currentTunnel;
             if (currentTunnel != null)
                 setStateInternal(currentTunnel, null, State.DOWN, false);
-            try {
-                setStateInternal(tunnel, config, state, false);
-            } catch (final Exception e) {
-                Log.e(TAG, "Failed to connect using UDP, trying TCP.", e);
+
+            if (config.getInterface().getIsTcp().orElse(false)) {
                 try {
                     setStateInternal(tunnel, config, state, true);
-                    return getState(tunnel);
-                } catch (Exception e2) {
-                    Log.e(TAG, "Failed to connect using TCP.", e2);
+                } catch (final Exception e) {
+                    if (originalTunnel != null)
+                        setStateInternal(originalTunnel, originalConfig, State.UP, false);
+                    throw e;
                 }
+            } else {
+                try {
+                    setStateInternal(tunnel, config, state, false);
+                } catch (final Exception e) {
+                    Log.e(TAG, "Failed to connect using UDP, trying TCP.", e);
+                    try {
+                        setStateInternal(tunnel, config, state, true);
+                        return getState(tunnel);
+                    } catch (Exception e2) {
+                        Log.e(TAG, "Failed to connect using TCP.", e2);
+                    }
 
-                if (originalTunnel != null)
-                    setStateInternal(originalTunnel, originalConfig, State.UP, false);
-                throw e;
+                    if (originalTunnel != null)
+                        setStateInternal(originalTunnel, originalConfig, State.UP, false);
+                    throw e;
+                }
             }
         } else if (state == State.DOWN && tunnel == currentTunnel) {
             setStateInternal(tunnel, null, State.DOWN, false);
