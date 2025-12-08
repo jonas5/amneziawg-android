@@ -310,28 +310,66 @@ public final class GoBackend implements Backend {
                 builder.allowFamily(OsConstants.AF_INET6);
             }
 
-            builder.setMtu(config.getInterface().getMtu().orElse(1280));
-
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
                 builder.setMetered(false);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
                 service.setUnderlyingNetworks(null);
 
             builder.setBlocking(true);
-            try (final ParcelFileDescriptor tun = builder.establish()) {
-                if (tun == null)
-                    throw new BackendException(Reason.TUN_CREATION_ERROR);
-                Log.d(TAG, "Go backend " + awgVersion());
-                currentTunnelHandle = awgTurnOn(tunnel.getName(), tun.detachFd(), goConfig);
+
+            if (!useTcp && !config.getInterface().getMtu().isPresent()) {
+                int[] candidates = {1432, 1420, 1400, 1380, 1360, 1340, 1320, 1300, 1280};
+                boolean success = false;
+                for (int mtu : candidates) {
+                    builder.setMtu(mtu);
+                    try (final ParcelFileDescriptor tun = builder.establish()) {
+                        if (tun == null)
+                            throw new BackendException(Reason.TUN_CREATION_ERROR);
+                        Log.d(TAG, "Go backend " + awgVersion());
+                        currentTunnelHandle = awgTurnOn(tunnel.getName(), tun.detachFd(), goConfig);
+                    }
+                    if (currentTunnelHandle < 0) {
+                        Log.e(TAG, "Failed to start backend for MTU " + mtu);
+                        continue;
+                    }
+
+                    currentTunnel = tunnel;
+                    currentConfig = config;
+
+                    service.protect(awgGetSocketV4(currentTunnelHandle));
+                    service.protect(awgGetSocketV6(currentTunnelHandle));
+
+                    if (waitForHandshake(tunnel, 3000)) {
+                        Log.i(TAG, "MTU negotiation successful: " + mtu);
+                        success = true;
+                        break;
+                    } else {
+                        Log.i(TAG, "MTU negotiation failed for " + mtu);
+                        awgTurnOff(currentTunnelHandle);
+                        currentTunnelHandle = -1;
+                        currentTunnel = null;
+                        currentConfig = null;
+                    }
+                }
+                if (!success)
+                    throw new BackendException(Reason.CONNECTION_FAILED);
+            } else {
+                builder.setMtu(config.getInterface().getMtu().orElse(1280));
+                try (final ParcelFileDescriptor tun = builder.establish()) {
+                    if (tun == null)
+                        throw new BackendException(Reason.TUN_CREATION_ERROR);
+                    Log.d(TAG, "Go backend " + awgVersion());
+                    currentTunnelHandle = awgTurnOn(tunnel.getName(), tun.detachFd(), goConfig);
+                }
+                if (currentTunnelHandle < 0)
+                    throw new BackendException(Reason.GO_ACTIVATION_ERROR_CODE, currentTunnelHandle);
+
+                currentTunnel = tunnel;
+                currentConfig = config;
+
+                service.protect(awgGetSocketV4(currentTunnelHandle));
+                service.protect(awgGetSocketV6(currentTunnelHandle));
             }
-            if (currentTunnelHandle < 0)
-                throw new BackendException(Reason.GO_ACTIVATION_ERROR_CODE, currentTunnelHandle);
-
-            currentTunnel = tunnel;
-            currentConfig = config;
-
-            service.protect(awgGetSocketV4(currentTunnelHandle));
-            service.protect(awgGetSocketV6(currentTunnelHandle));
         } else {
             if (currentTunnelHandle == -1) {
                 Log.w(TAG, "Tunnel already down");
@@ -348,6 +386,25 @@ public final class GoBackend implements Backend {
         }
 
         tunnel.onStateChange(state);
+    }
+
+    private boolean waitForHandshake(final Tunnel tunnel, int timeoutMs) {
+        long start = System.currentTimeMillis();
+        while (System.currentTimeMillis() - start < timeoutMs) {
+            try {
+                Statistics stats = getStatistics(tunnel);
+                for (Key key : stats.peers()) {
+                    Statistics.PeerStats peerStats = stats.peer(key);
+                    if (peerStats != null && peerStats.latestHandshakeEpochMillis() > 0) {
+                        return true;
+                    }
+                }
+                Thread.sleep(200);
+            } catch (Exception e) {
+                // Ignore
+            }
+        }
+        return false;
     }
 
     /**
